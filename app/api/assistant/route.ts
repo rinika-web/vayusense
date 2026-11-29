@@ -3,6 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
+const GEMINI_TIMEOUT = 30_000;
+const MAX_ATTEMPTS = 3;
+
 type ConversationMessage = {
   role: "user" | "assistant";
   content: string;
@@ -18,9 +21,85 @@ type AssistantRequest = {
   history?: ConversationMessage[];
 };
 
+// ==========================================
+// ERROR HANDLING
+// ==========================================
+
+function getErrorDetails(error: unknown) {
+  const message =
+    error instanceof Error ? error.message : String(error);
+
+  const status =
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error
+      ? Number(error.status)
+      : undefined;
+
+  return { message, status };
+}
+
+function isRetryableError(error: unknown) {
+  const { message, status } = getErrorDetails(error);
+
+  return (
+    [429, 500, 502, 503, 504].includes(status ?? 0) ||
+    /UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|temporarily unavailable/i.test(
+      message
+    )
+  );
+}
+
+// ==========================================
+// GEMINI RETRY HANDLER
+// ==========================================
+
+async function generateWithRetry(
+  generate: () => Promise<Awaited<
+    ReturnType<GoogleGenAI["models"]["generateContent"]>
+  >>
+) {
+  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
+      console.log(`Gemini attempt ${attempt}/${MAX_ATTEMPTS}`);
+
+      return await generate();
+    } catch (error) {
+      const { message, status } = getErrorDetails(error);
+
+      console.error(`Gemini attempt ${attempt} failed:`, {
+        status,
+        message,
+      });
+
+      if (!isRetryableError(error) || attempt === MAX_ATTEMPTS) {
+        throw error;
+      }
+
+      // Exponential backoff: 1 second, then 2 seconds.
+      const delay = attempt * 1000;
+
+      console.log(`Retrying Gemini in ${delay}ms...`);
+
+      await new Promise((resolve) =>
+        setTimeout(resolve, delay)
+      );
+    }
+  }
+
+  throw new Error("Gemini request failed after all retry attempts.");
+}
+
+// ==========================================
+// MAIN API ROUTE
+// ==========================================
+
 export async function POST(request: NextRequest) {
   try {
-    // 1. Check API key
+    // ======================================
+    // 1. CHECK API KEY
+    // ======================================
+
     const apiKey = process.env.GEMINI_API_KEY;
 
     if (!apiKey) {
@@ -30,31 +109,41 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Validate request body
+    // ======================================
+    // 2. VALIDATE REQUEST BODY
+    // ======================================
+
     const body = (await request.json()) as AssistantRequest;
 
     const message =
-      typeof body.message === "string" ? body.message.trim() : "";
+      typeof body.message === "string"
+        ? body.message.trim()
+        : "";
 
     const location = body.location;
 
-    const history = Array.isArray(body.history)
-  ? body.history
-      .filter(
-        (item): item is ConversationMessage =>
-          item !== null &&
-          typeof item === "object" &&
-          (item.role === "user" || item.role === "assistant") &&
-          typeof item.content === "string" &&
-          item.content.trim().length > 0 &&
-          item.content.length <= 1200
-      )
-      .slice(-10)
-  : [];
+    const history: ConversationMessage[] = Array.isArray(
+      body.history
+    )
+      ? body.history
+          .filter(
+            (item): item is ConversationMessage =>
+              item !== null &&
+              typeof item === "object" &&
+              (item.role === "user" ||
+                item.role === "assistant") &&
+              typeof item.content === "string" &&
+              item.content.trim().length > 0 &&
+              item.content.length <= 1200
+          )
+          .slice(-10)
+      : [];
 
     if (!message || message.length > 1200) {
       return NextResponse.json(
-        { error: "Enter a message between 1 and 1200 characters." },
+        {
+          error: "Enter a message between 1 and 1200 characters.",
+        },
         { status: 400 }
       );
     }
@@ -77,7 +166,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 3. Retrieve current air-quality and weather context
+    // ======================================
+    // 3. FETCH ENVIRONMENTAL DATA
+    // ======================================
+
     const airUrl = new URL(
       "https://air-quality-api.open-meteo.com/v1/air-quality"
     );
@@ -103,13 +195,28 @@ export async function POST(request: NextRequest) {
     }).toString();
 
     const [airResponse, weatherResponse] = await Promise.all([
-      fetch(airUrl, { cache: "no-store" }),
-      fetch(weatherUrl, { cache: "no-store" }),
+      fetch(airUrl, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(12_000),
+      }),
+
+      fetch(weatherUrl, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(12_000),
+      }),
     ]);
 
     if (!airResponse.ok || !weatherResponse.ok) {
+      console.error("Environmental API error:", {
+        airStatus: airResponse.status,
+        weatherStatus: weatherResponse.status,
+      });
+
       return NextResponse.json(
-        { error: "Unable to retrieve current environmental data." },
+        {
+          error:
+            "Unable to retrieve current environmental data. Please try again shortly.",
+        },
         { status: 502 }
       );
     }
@@ -121,25 +228,36 @@ export async function POST(request: NextRequest) {
 
     if (!airData.current || !weatherData.current) {
       return NextResponse.json(
-        { error: "Environmental data is currently unavailable." },
+        {
+          error:
+            "Environmental data is currently unavailable.",
+        },
         { status: 502 }
       );
     }
 
-    // 4. Build verified environmental context
+    // ======================================
+    // 4. VERIFIED ENVIRONMENTAL CONTEXT
+    // ======================================
+
     const environmentalContext = {
       location: location.name,
+
       airQuality: {
         provider: "Open-Meteo / CAMS",
-        dataType: "Modelled estimate, not a ground-station measurement",
+        dataType:
+          "Modelled estimate, not a ground-station measurement",
+
         modelGrid: {
           latitude: airData.latitude,
           longitude: airData.longitude,
         },
+
         timestamp: airData.current.time,
         timezone: airData.timezone,
         units: airData.current_units,
         values: airData.current,
+
         usAqiScale: {
           "0-50": "Good",
           "51-100": "Moderate",
@@ -149,6 +267,7 @@ export async function POST(request: NextRequest) {
           "301-500": "Hazardous",
         },
       },
+
       weather: {
         provider: "Open-Meteo",
         dataType: "Modelled weather data",
@@ -159,38 +278,50 @@ export async function POST(request: NextRequest) {
       },
     };
 
-    // 5. Initialize Gemini
-    const ai = new GoogleGenAI({ apiKey });
+    // ======================================
+    // 5. INITIALIZE GEMINI
+    // ======================================
 
-    const response = await ai.models.generateContent({
-      model: MODEL,
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        timeout: GEMINI_TIMEOUT,
+      },
+    });
 
-     contents: [
-  // Previous conversation
-  ...history.map((item) => ({
-    role: item.role === "assistant" ? "model" : "user",
-    parts: [{ text: item.content.trim() }],
-  })),
+    // ======================================
+    // 6. CONVERSATION HISTORY
+    // ======================================
 
-  // Latest question with fresh environmental context
-  {
-    role: "user",
-    parts: [
+    const contents = [
+      ...history.map((item) => ({
+        role: item.role === "assistant" ? "model" : "user",
+        parts: [{ text: item.content.trim() }],
+      })),
+
       {
-        text: `
-Current environmental context:
+        role: "user",
+        parts: [
+          {
+            text: `
+CURRENT VERIFIED ENVIRONMENTAL CONTEXT:
+
 ${JSON.stringify(environmentalContext, null, 2)}
 
-Latest user question:
-${message}
-        `,
-      },
-    ],
-  },
-],
+LATEST USER QUESTION:
 
-      config: {
-        systemInstruction: `
+${message}
+            `,
+          },
+        ],
+      },
+    ];
+
+    // ======================================
+    // 7. GEMINI SYSTEM INSTRUCTIONS
+    // ======================================
+
+    const systemInstruction = `
 You are VayuSense, an environmental awareness and clean-air assistant.
 
 Your purpose:
@@ -198,6 +329,7 @@ Help families and communities understand air pollution and make practical,
 lower-emission daily choices.
 
 STRICT DATA RULES:
+
 1. Use only the environmental measurements supplied in the context.
 2. Never invent AQI, pollutant concentrations, weather readings, timestamps,
    monitoring stations, or environmental measurements.
@@ -210,6 +342,7 @@ STRICT DATA RULES:
 7. Do not invent numerical CO2, PM2.5, or other emission reductions.
 
 RECOMMENDATION RULES:
+
 1. Give practical, affordable and location-relevant suggestions.
 2. Consider the supplied weather and air-quality context.
 3. Explain why each recommendation matters.
@@ -221,6 +354,7 @@ RECOMMENDATION RULES:
 9. Be especially cautious when discussing children and other sensitive groups.
 
 RESPONSE STYLE:
+
 - Use clear, simple English.
 - Organize longer answers with short headings and bullet points.
 - Explain technical terms when needed.
@@ -245,6 +379,7 @@ PERSONALIZATION AND SAFETY RULES:
 12. Keep recommendations practical, affordable, and specific to the user's question.
 
 CONVERSATIONAL REASONING:
+
 1. Understand follow-up questions using previous conversation context.
 2. Resolve references such as "that journey", "my child", "the same route", and "what about tomorrow".
 3. Do not repeat the complete air-quality report in every response.
@@ -256,6 +391,7 @@ CONVERSATIONAL REASONING:
 9. Never ask the user to repeat information already provided in the conversation.
 
 ENVIRONMENTAL ACCURACY:
+
 1. Do not infer pollution accumulation or atmospheric inversion from humidity and wind speed alone.
 2. Do not identify the safest time of day without relevant hourly air-quality data.
 3. Distinguish particulate filtration from protection against gaseous pollutants.
@@ -267,37 +403,127 @@ ENVIRONMENTAL ACCURACY:
 9. Do not assume that a particular transport mode has air filtration or closed-window ventilation.
 10. When transport details materially affect advice, ask whether the user travels by bus, car, auto-rickshaw, motorcycle, bicycle, or walking.
 
-        `,
-        temperature: 0.4,
-      },
-    });
+IMPORTANT CONVERSATION HISTORY RULE:
+
+Previous conversation messages provide conversational context only.
+They are not verified environmental data.
+Always use the latest environmental context supplied with the current question.
+    `;
+
+    // ======================================
+    // 8. GENERATE GEMINI RESPONSE WITH RETRIES
+    // ======================================
+
+    let response;
+
+    try {
+      response = await generateWithRetry(() =>
+        ai.models.generateContent({
+          model: MODEL,
+          contents,
+          config: {
+            systemInstruction,
+            temperature: 0.4,
+          },
+        })
+      );
+    } catch (error) {
+      const { message: errorMessage, status } =
+        getErrorDetails(error);
+
+      console.error("Gemini generation failed:", {
+        status,
+        message: errorMessage,
+      });
+
+      if (isRetryableError(error)) {
+        return NextResponse.json(
+          {
+            error:
+              "VayuSense AI is experiencing high demand right now. Your environmental data is available, but the AI assistant could not complete the response. Please try again shortly.",
+          },
+          { status: 503 }
+        );
+      }
+
+      if (
+        /timeout|timed out|aborted/i.test(errorMessage)
+      ) {
+        return NextResponse.json(
+          {
+            error:
+              "The AI assistant took too long to respond. Please try again.",
+          },
+          { status: 504 }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          error:
+            "The AI assistant could not process your request. Please try again.",
+        },
+        { status: 502 }
+      );
+    }
+
+    // ======================================
+    // 9. EXTRACT ANSWER
+    // ======================================
 
     const answer = response.text?.trim();
 
     if (!answer) {
       return NextResponse.json(
-        { error: "The assistant could not generate a response." },
+        {
+          error:
+            "The assistant could not generate a response. Please try again.",
+        },
         { status: 502 }
       );
     }
 
-    // 6. Return answer and data provenance
+    // ======================================
+    // 10. RETURN ANSWER AND DATA PROVENANCE
+    // ======================================
+
     return NextResponse.json({
       answer,
+
       context: {
         location: location.name,
+
         airQualitySource: "Open-Meteo / CAMS",
         airQualityType: "Modelled estimate",
         airQualityTimestamp: airData.current.time,
+
         weatherSource: "Open-Meteo",
         weatherTimestamp: weatherData.current.time,
       },
     });
+
   } catch (error) {
     console.error("VayuSense assistant error:", error);
 
+    if (
+      error instanceof Error &&
+      (error.name === "TimeoutError" ||
+        error.name === "AbortError")
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "Environmental data retrieval timed out. Please try again.",
+        },
+        { status: 504 }
+      );
+    }
+
     return NextResponse.json(
-      { error: "Something went wrong while generating your response." },
+      {
+        error:
+          "Something went wrong while generating your response.",
+      },
       { status: 500 }
     );
   }
