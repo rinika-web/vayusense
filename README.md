@@ -30,7 +30,7 @@ One important design decision was keeping environmental data retrieval separate 
 
 This project has been a valuable opportunity to work with real-world environmental data, API integration, AI-assisted recommendations and full-stack application development.
 
-🚀 **Live Demo:** [ADD YOUR DEPLOYED URL]
+🚀 **Live Demo:** (https://promptwarsvayusense.vercel.app)
 
 💻 **GitHub:** https://github.com/rinika-web/vayusense
 
