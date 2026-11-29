@@ -363,7 +363,10 @@ export default function Home() {
           onLocationSelect={setSelectedLocation}
         />
 
-        <main className="flex-1 p-5 md:p-8">
+        <main
+          id="dashboard"
+          className="flex-1 scroll-smooth p-5 md:p-8"
+        >
 
           {/* ==================================
               1. WELCOME
@@ -448,7 +451,10 @@ export default function Home() {
               3. AIR QUALITY OVERVIEW
           ================================== */}
 
-          <section className="mb-8">
+          <section
+            id="air-quality"
+            className="mb-8 scroll-mt-6"
+          >
 
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
 
@@ -1043,7 +1049,10 @@ export default function Home() {
               9. AI CLEAN AIR ASSISTANT
           ================================== */}
 
-          <section id="assistant" className="mb-8">
+          <section
+            id="assistant"
+            className="mb-8 scroll-mt-6"
+          >
             <AssistantChat location={selectedLocation} />
           </section>
 
@@ -1051,41 +1060,64 @@ export default function Home() {
               10. FAMILY AIRCARE
           ================================== */}
 
-          <FamilyAirCare
-            aqi={airQuality?.current.us_aqi ?? null}
-          />
+          <section
+            id="family-aircare"
+            className="mb-8 scroll-mt-6"
+          >
+            <FamilyAirCare
+              aqi={airQuality?.current.us_aqi ?? null}
+            />
+          </section>
 
           {/* ==================================
               11. INDOOR AIR ADVISOR
           ================================== */}
 
-          <IndoorAirAdvisor
-            aqi={airQuality?.current.us_aqi ?? null}
-          />
+          <section
+            id="indoor-air"
+            className="mb-8 scroll-mt-6"
+          >
+            <IndoorAirAdvisor
+              aqi={airQuality?.current.us_aqi ?? null}
+            />
+          </section>
 
           {/* ==================================
               12. DAILY ROUTINE PLANNER
           ================================== */}
 
-          <DailyRoutinePlanner
-            aqi={airQuality?.current.us_aqi ?? null}
-            weather={weather?.current ?? null}
-          />
+          <section
+            id="daily-planner"
+            className="mb-8 scroll-mt-6"
+          >
+            <DailyRoutinePlanner
+              aqi={airQuality?.current.us_aqi ?? null}
+              weather={weather?.current ?? null}
+            />
+          </section>
 
           {/* ==================================
               13. IMPACT TRACKER
           ================================== */}
 
-          <ImpactTracker
-            aqi={airQuality?.current.us_aqi ?? null}
-          />
+          <section
+            id="impact-tracker"
+            className="mb-8 scroll-mt-6"
+          >
+            <ImpactTracker
+              aqi={airQuality?.current.us_aqi ?? null}
+            />
+          </section>
 
           {/* ==================================
               14. DATA TRANSPARENCY
           ================================== */}
 
           {airQuality && (
-            <section className="rounded-xl border border-border bg-surface-secondary p-5">
+            <section
+              id="data-transparency"
+              className="scroll-mt-6 rounded-xl border border-border bg-surface-secondary p-5"
+            >
 
               <h3 className="text-sm font-bold text-foreground">
                 About This Air-Quality Data
