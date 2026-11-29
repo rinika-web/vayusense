@@ -1,36 +1,39 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+🌍 Introducing **VayuSense — Your Personal Clean Air Intelligence Assistant**
 
-## Getting Started
+Built for Challenge 06: Urban Air Quality Assistant.
 
-First, run the development server:
+Winter smog and urban air pollution are not just environmental problems. They affect how families commute, exercise, ventilate their homes and plan everyday activities.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+I wanted to build something that could help people make more informed decisions using environmental data and Generative AI.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+That's how I built **VayuSense**.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+🌿 **What can VayuSense do?**
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+• **Air Quality Intelligence:** Explore air-quality conditions, pollutant concentrations and hourly forecasts for a selected location.
 
-## Learn More
+• **AI Clean Air Assistant:** Ask questions about pollution, family precautions and everyday decisions through a Gemini-powered assistant.
 
-To learn more about Next.js, take a look at the following resources:
+• **Family AirCare:** Get practical precautions for different family members.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+• **Indoor Air Advisor:** Discover ways to reduce indoor pollution and make better ventilation decisions.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+• **Daily Routine Planner:** Explore practical, lower-emission alternatives for commuting, exercising and daily activities.
 
-## Deploy on Vercel
+• **Impact Tracker:** Estimate how many private-car kilometres could potentially be avoided by choosing alternative transportation.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+🛠️ **Technology Stack**
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+Next.js · React · TypeScript · Tailwind CSS · Google Gemini API · Open-Meteo Air Quality API · Open-Meteo Weather API
+
+One important design decision was keeping environmental data retrieval separate from AI-generated explanations. The assistant uses retrieved environmental context rather than inventing pollution measurements.
+
+This project has been a valuable opportunity to work with real-world environmental data, API integration, AI-assisted recommendations and full-stack application development.
+
+🚀 **Live Demo:** [ADD YOUR DEPLOYED URL]
+
+💻 **GitHub:** https://github.com/rinika-web/vayusense
+
+Building technology that helps people make better everyday decisions, one feature at a time.
+
+#Google #Hack2Skill #GenAI #GoogleGemini #AirQuality #NextJS #FullStackDevelopment #BuildWithAI
